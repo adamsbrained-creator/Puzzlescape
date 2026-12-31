@@ -1,0 +1,51 @@
+name: Build Puzzlescape exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check the folder layout
+        shell: pwsh
+        run: |
+          $needed = @(
+            "src/main.py",
+            "src/Puzzlescape.spec",
+            "src/requirements.txt",
+            "assets/fonts/InterVariable.ttf",
+            "assets/images/icons/glass/app_icon.ico"
+          )
+          $missing = $needed | Where-Object { -not (Test-Path $_) }
+          if ($missing) {
+            Write-Host "Missing from the repository:"
+            $missing | ForEach-Object { Write-Host "  $_" }
+            exit 1
+          }
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r src/requirements.txt numpy pyinstaller
+
+      - name: Build the exe
+        run: python -m PyInstaller src/Puzzlescape.spec --noconfirm
+
+      - name: Upload the game
+        uses: actions/upload-artifact@v7
+        with:
+          name: Puzzlescape-windows
+          path: dist/Puzzlescape/
+          if-no-files-found: error
