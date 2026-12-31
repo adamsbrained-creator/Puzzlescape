@@ -1,0 +1,79 @@
+name: Build Puzzlescape for Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            mac: apple-silicon
+          - runner: macos-15-intel
+            mac: intel
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check the folder layout
+        run: |
+          missing=0
+          for f in \
+            src/main.py \
+            src/Puzzlescape.spec \
+            src/requirements.txt \
+            assets/fonts/InterVariable.ttf \
+            assets/images/icons/glass/app_icon.ico
+          do
+            if [ ! -f "$f" ]; then
+              echo "Missing from the repository: $f"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r src/requirements.txt numpy pyinstaller
+
+      # The normal spec only makes a folder. This adds the .app step to a
+      # temporary copy, so the spec in the repository stays untouched.
+      - name: Make the Mac spec
+        run: |
+          cp src/Puzzlescape.spec src/Puzzlescape_mac.spec
+          cat >> src/Puzzlescape_mac.spec <<'SPEC'
+
+          app = BUNDLE(
+              coll,
+              name='Puzzlescape.app',
+              icon=os.path.join(project_root, 'assets', 'images', 'icons', 'glass', 'app_icon.ico'),
+              bundle_identifier='com.puzzlescape.game',
+          )
+          SPEC
+
+      - name: Build the app
+        run: python -m PyInstaller src/Puzzlescape_mac.spec --noconfirm
+
+      # ditto keeps the file permissions and links a Mac app needs to open.
+      - name: Zip the app
+        run: ditto -c -k --sequesterRsrc --keepParent dist/Puzzlescape.app Puzzlescape-mac-${{ matrix.mac }}.zip
+
+      - name: Upload the game
+        uses: actions/upload-artifact@v7
+        with:
+          path: Puzzlescape-mac-${{ matrix.mac }}.zip
+          archive: false
+          if-no-files-found: error
